@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Svc } from '../core/services';
 import { Building, Roof, World, Zone } from '../core/world';
 
 const FLOOR_H = 0.4;
@@ -15,6 +16,14 @@ const ROOFS = ['#b5533c', '#8a3f33', '#a85d3a', '#6b4b45', '#7a6f66', '#9b4a3a']
 const WALL_C: Record<number, THREE.Color[]> = {};
 for (const z of Object.keys(WALLS)) WALL_C[+z] = WALLS[+z].map((h) => new THREE.Color(h));
 const ROOF_C = ROOFS.map((h) => new THREE.Color(h));
+const SVC_WALL: Record<number, THREE.Color> = {
+  [Svc.School]: new THREE.Color('#f2d27a'), [Svc.Hospital]: new THREE.Color('#f4f1ea'), [Svc.Police]: new THREE.Color('#9db7d6'),
+  [Svc.Fire]: new THREE.Color('#e3ddd0'), [Svc.Park]: new THREE.Color('#86c56c'), [Svc.Power]: new THREE.Color('#bfc2c4'), [Svc.Water]: new THREE.Color('#a9cde0'),
+};
+const SVC_ROOF: Record<number, THREE.Color> = {
+  [Svc.School]: new THREE.Color('#c8643c'), [Svc.Hospital]: new THREE.Color('#d9534f'), [Svc.Police]: new THREE.Color('#3f5f8f'),
+  [Svc.Fire]: new THREE.Color('#c0392b'), [Svc.Park]: new THREE.Color('#4f9a4a'), [Svc.Power]: new THREE.Color('#e0b030'), [Svc.Water]: new THREE.Color('#3d7fa6'),
+};
 
 function gableGeometry(): THREE.BufferGeometry {
   const v: number[] = [];
@@ -262,16 +271,29 @@ export class Buildings {
     return this.id;
   }
 
+  /** A lawn with one bushy tree; no windows to speak of. */
+  private writePark(s: number, b: Building, p: number): void {
+    const cx = b.x + b.w / 2;
+    const cz = b.y + b.h / 2;
+    this.put(this.body.mesh, s, cx, 0, cz, b.w - 0.08, 0.06 * Math.min(1, p / 0.5), b.h - 0.08, false, SVC_WALL[Svc.Park]);
+    this.zero(this.gable.mesh, s);
+    this.zero(this.cap.mesh, s);
+    const k = p < 0.5 ? 0 : (p - 0.5) / 0.5;
+    this.zero(this.hip.mesh, s);
+    if (k > 0) this.put(this.hip.mesh, s, cx, 0.06, cz, Math.min(b.w, b.h) * 0.45 * k, 1.1 * k, Math.min(b.w, b.h) * 0.45 * k, false, SVC_ROOF[Svc.Park]);
+  }
+
   private write(s: number, b: Building, p: number): void {
     const cx = b.x + b.w / 2;
     const cz = b.y + b.h / 2;
     const w = b.w - INSET * 2;
     const d = b.h - INSET * 2;
+    if (b.svc === Svc.Park) return this.writePark(s, b, p);
     const fullH = b.floors * FLOOR_H;
     const bodyP = Math.min(1, p / 0.85);
     const ease = 1 - Math.pow(1 - bodyP, 2.2);
     const h = Math.max(0.04, fullH * ease);
-    const wall = WALL_C[b.zone][b.wall % 8];
+    const wall = b.svc ? SVC_WALL[b.svc] : WALL_C[b.zone][b.wall % 8];
     this.put(this.body.mesh, s, cx, 0, cz, w, h, d, false, wall);
 
     const roofP = p < 0.85 ? 0 : (p - 0.85) / 0.15;
@@ -281,7 +303,7 @@ export class Buildings {
     this.zero(this.cap.mesh, s);
     if (rs <= 0) return;
     const roofH = Math.min(0.9, 0.3 + 0.14 * Math.min(w, d)) * rs;
-    const rc = ROOF_C[b.roofColor % ROOF_C.length];
+    const rc = b.svc ? SVC_ROOF[b.svc] : ROOF_C[b.roofColor % ROOF_C.length];
     if (b.roof === Roof.Hip) {
       this.put(this.hip.mesh, s, cx, fullH, cz, w + 0.1, roofH, d + 0.1, false, rc);
     } else if (b.roof === Roof.Gable) {

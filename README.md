@@ -4,6 +4,7 @@ Browser 3D city builder (TypeScript + Vite + Three.js). Original code and assets
 
 ## Status
 - Step 2: grid, orbit camera, tile terrain, trees, roads (street / avenue / highway, auto corners and junctions, bulldoze, ghost preview).
+- Step 4: services (school, hospital, police, fire, park) with coverage radius and map layers, power plant / water pump (city-wide supply, free base supply from the outside grid), approval (happiness) per building and for the city, taxes per zone, monthly budget with loans and a history chart, unlocks by population, city levels, issue report, building inspector with demolish, toasts for rejected actions. `?mode=sandbox` = unlimited money and everything unlocked.
 - Step 3: zones (housing / shops / industry / offices, 3 densities), buildings that grow on their own next to roads, demand meters, population and jobs, time controls. The simulation runs in a Web Worker at a fixed 10 ticks/s and is deterministic (seeded RNG).
 Recon notes live in `recon/` (screenshots there are local-only and git-ignored).
 
@@ -12,7 +13,7 @@ Recon notes live in `recon/` (screenshots there are local-only and git-ignored).
 npm install
 npm run dev        # http://localhost:5173  (?size=128&seed=7)
 npm run build      # typecheck + production build into dist/
-npm test           # headless simulation checks (growth, integrity, determinism)
+npm test           # headless simulation checks (growth, integrity, determinism, economy, services)
 ```
 
 ## Controls
@@ -30,6 +31,9 @@ npm test           # headless simulation checks (growth, integrity, determinism)
 | Z | Zone tool (1-4 = housing / shops / industry / offices, Tab = density) |
 | P / - / = | Pause / slower / faster (also the buttons on top) |
 | Esc | Cancel drawing, back to Pan, or pause when already in Pan |
+| Click (Pan tool) | Inspect a building |
+| U | City budget |
+| R | Rotate the service being placed |
 | Two fingers (touch) | Pinch zoom + rotate |
 
 ## Layout

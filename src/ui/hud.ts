@@ -1,8 +1,10 @@
+import { COVER_SVCS, LEVELS, SVC_DEFS, Svc, levelOf } from '../core/services';
 import { RoadType, Zone } from '../core/world';
 import { Input, ToolKind } from '../input/tools';
 import { SimClient, gameDate } from '../game/client';
 import { ZONE_HEX } from '../render/zones';
 import { t } from '../i18n';
+import { BudgetPanel, InfoPanel, Toasts, money } from './panels';
 import './ui.css';
 
 const ICONS: Record<string, string> = {
@@ -19,6 +21,16 @@ const ICONS: Record<string, string> = {
   utilities: '<svg viewBox="0 0 24 24"><path d="M13 3L5 13h6l-1 8 8-10h-6z"/></svg>',
 };
 
+ICONS.eye = '<svg viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+ICONS.bell = '<svg viewBox="0 0 24 24"><path d="M6 17V11a6 6 0 0112 0v6l2 2H4zM10 21h4"/></svg>';
+ICONS.heart = '<svg viewBox="0 0 24 24"><path d="M12 20s-8-5-8-11a4.5 4.5 0 018-2.5A4.5 4.5 0 0120 9c0 6-8 11-8 11z"/></svg>';
+ICONS.drop = '<svg viewBox="0 0 24 24"><path d="M12 3c4 5 6 8 6 11a6 6 0 01-12 0c0-3 2-6 6-11z"/></svg>';
+ICONS.coin = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v10M9 9.5c0-1.5 1.5-2 3-2s3 .5 3 2-1.5 2-3 2-3 .5-3 2 1.5 2 3 2 3-.5 3-2"/></svg>';
+ICONS.school = ICONS.services; ICONS.hospital = '<svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M12 8v8M8 12h8"/></svg>';
+ICONS.police = '<svg viewBox="0 0 24 24"><path d="M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6z"/></svg>';
+ICONS.fire = '<svg viewBox="0 0 24 24"><path d="M12 3c1 4 5 6 5 11a5 5 0 01-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-4-1-6 1-10z"/></svg>';
+ICONS.park = ICONS.parks; ICONS.power = ICONS.utilities; ICONS.water = ICONS.drop;
+
 const PLAY_ICONS = {
   pause: '<svg viewBox="0 0 14 14"><rect x="2" y="1" width="3.6" height="12"/><rect x="8.4" y="1" width="3.6" height="12"/></svg>',
   p1: '<svg viewBox="0 0 14 14"><path d="M3 1l9 6-9 6z"/></svg>',
@@ -33,52 +45,127 @@ const ZONE_DEFS: [Exclude<Zone, Zone.None>, string, string][] = [
   [Zone.Offices, 'zone.offices', '4'],
 ];
 
+const CATS: Record<'services' | 'parks' | 'utilities', Svc[]> = {
+  services: [Svc.School, Svc.Hospital, Svc.Police, Svc.Fire],
+  parks: [Svc.Park],
+  utilities: [Svc.Power, Svc.Water],
+};
+const SVC_ICON: Record<number, string> = { [Svc.School]: 'school', [Svc.Hospital]: 'hospital', [Svc.Police]: 'police', [Svc.Fire]: 'fire', [Svc.Park]: 'park', [Svc.Power]: 'power', [Svc.Water]: 'water' };
+
 export class Hud {
   private readonly tip: HTMLElement;
   private readonly subRoad: HTMLElement;
   private readonly subZone: HTMLElement;
+  private readonly subSvc: HTMLElement;
   private readonly buttons = new Map<string, HTMLElement>();
   private readonly roadBtns = new Map<number, HTMLElement>();
   private readonly zoneBtns = new Map<number, HTMLElement>();
   private readonly densBtns = new Map<number, HTMLElement>();
+  private readonly svcBtns = new Map<number, HTMLElement>();
   private readonly speedBtns: HTMLElement[] = [];
   private readonly fpsEl: HTMLElement;
   private readonly tileEl: HTMLElement;
   private readonly dateEl: HTMLElement;
   private readonly timeEl: HTMLElement;
   private readonly popEl: HTMLElement;
-  private readonly jobsEl: HTMLElement;
-  private readonly bldEl: HTMLElement;
+  private readonly moneyEl: HTMLElement;
+  private readonly appEl: HTMLElement;
+  private readonly powEl: HTMLElement;
+  private readonly watEl: HTMLElement;
+  private readonly levelEl: HTMLElement;
+  private readonly levelBar: HTMLElement;
+  private readonly levelNext: HTMLElement;
   private readonly demandEls: HTMLElement[] = [];
+  private readonly layerPop: HTMLElement;
+  private readonly issuePop: HTMLElement;
+  private readonly issueBadge: HTMLElement;
   private lastSpeed = 1;
+  /** Active map layer: 0 = off, otherwise a Svc id from COVER_SVCS. Read by the renderer. */
+  layer = 0;
+  readonly toasts: Toasts;
+  readonly budget: BudgetPanel;
+  readonly info: InfoPanel;
 
   constructor(root: HTMLElement, private readonly input: Input, private readonly client: SimClient) {
     root.innerHTML = `
-      <div class="card topleft"><b>citybuild<span>.7mit</span></b><small>${t('hud.hint')}</small></div>
+      <div class="card topleft">
+        <b>citybuild<span>.7mit</span></b>
+        <div class="level"><span id="levelname"></span><div class="bar"><i id="levelbar"></i></div><small id="levelnext"></small></div>
+        <small class="hint">${t('hud.hint')}</small>
+      </div>
+      <div class="rail">
+        <button class="round" id="btn-layers" aria-label="${t('layer.title')}" title="${t('layer.title')}">${ICONS.eye}</button>
+        <button class="round" id="btn-issues" aria-label="${t('issues.title')}" title="${t('issues.title')}">${ICONS.bell}<em id="badge" class="badge hidden"></em></button>
+      </div>
+      <div class="card pop hidden" id="layerpop"></div>
+      <div class="card pop hidden" id="issuepop"></div>
       <div class="card topbar">
         <div class="speed" id="speed"></div>
         <div class="clock"><b id="date">–</b><span id="time">--:--</span></div>
+        <button class="stat money" id="money" title="${t('hud.money')}">${ICONS.coin}<span><b id="moneyv">–</b>${t('hud.money')}</span></button>
         <div class="stat"><b id="pop">0</b>${t('stat.residents')}</div>
-        <div class="stat opt"><b id="jobs">0</b>${t('stat.jobs')}</div>
-        <div class="stat opt"><b id="bld">0</b>${t('stat.buildings')}</div>
+        <div class="stat">${ICONS.heart}<span><b id="appv">–</b>${t('stat.approval')}</span></div>
+        <div class="stat opt">${ICONS.utilities}<span><b id="pow">–</b>${t('stat.power')}</span></div>
+        <div class="stat opt">${ICONS.drop}<span><b id="wat">–</b>${t('stat.water')}</span></div>
         <div class="demand" id="demand"></div>
       </div>
       <div class="card chip"><span id="tilepos">–</span><span id="fps"></span></div>
       <div class="card subbar" id="subroad"></div>
       <div class="card subbar" id="subzone"></div>
+      <div class="card subbar" id="subsvc"></div>
       <div class="card dock" id="dock"></div>
       <div class="tip hidden" id="tip"></div>`;
     const q = <T extends HTMLElement>(s: string) => root.querySelector<T>(s)!;
     this.tip = q('#tip');
     this.subRoad = q('#subroad');
     this.subZone = q('#subzone');
+    this.subSvc = q('#subsvc');
     this.fpsEl = q('#fps');
     this.tileEl = q('#tilepos');
     this.dateEl = q('#date');
     this.timeEl = q('#time');
     this.popEl = q('#pop');
-    this.jobsEl = q('#jobs');
-    this.bldEl = q('#bld');
+    this.moneyEl = q('#moneyv');
+    this.appEl = q("#appv");
+    this.powEl = q('#pow');
+    this.watEl = q('#wat');
+    this.levelEl = q('#levelname');
+    this.levelBar = q('#levelbar');
+    this.levelNext = q('#levelnext');
+    this.layerPop = q('#layerpop');
+    this.issuePop = q('#issuepop');
+    this.issueBadge = q('#badge');
+    this.toasts = new Toasts(root);
+    this.budget = new BudgetPanel(root, client);
+    this.info = new InfoPanel(root, client);
+    this.info.onDemolish = (i) => {
+      const tiles: number[] = [];
+      for (let y = i.y; y < i.y + i.h; y++) for (let x = i.x; x < i.x + i.w; x++) tiles.push(x, y);
+      client.send({ t: 'bulldoze', tiles });
+    };
+    client.onReject = (r) => this.toasts.reject(r);
+    input.onPick = (x, y) => {
+      const id = client.world.bAt[client.world.idx(x, y)];
+      this.info.show(id || null);
+    };
+    q('#money').addEventListener('click', () => this.budget.toggle());
+    window.addEventListener('keydown', (e) => {
+      if (e.target instanceof HTMLInputElement) return;
+      if (e.code === 'KeyU') this.budget.toggle();
+    });
+
+    // layers + issues popovers
+    const layers = [0, ...COVER_SVCS];
+    this.layerPop.innerHTML = `<b>${t('layer.title')}</b>` + layers.map((k) => `<button class="opt" data-l="${k}">${k ? t(`svc.${k}`) : t('layer.none')}</button>`).join('');
+    this.layerPop.addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-l]');
+      if (!b) return;
+      this.layer = Number(b.dataset.l);
+      this.layerPop.querySelectorAll('.opt').forEach((o) => o.classList.toggle('on', o === b));
+    });
+    this.layerPop.querySelector('[data-l="0"]')!.classList.add('on');
+    q('#btn-layers').addEventListener('click', () => { this.issuePop.classList.add('hidden'); this.layerPop.classList.toggle('hidden'); });
+    q('#btn-issues').addEventListener('click', () => { this.layerPop.classList.add('hidden'); this.issuePop.classList.toggle('hidden'); this.renderIssues(this.client.stats); });
 
     // ---- time controls ----
     const speed = q('#speed');
@@ -125,7 +212,9 @@ export class Hud {
     sep();
     add('road', t('tool.roads'), true, () => input.setTool('road'), 'T');
     add('zone', t('tool.zones'), true, () => input.setTool('zone'), 'Z');
-    for (const k of ['housing', 'shops', 'offices', 'industry', 'services', 'parks', 'utilities']) add(k, t(`tool.${k}`), false);
+    for (const k of ['housing', 'shops', 'offices', 'industry']) add(k, t(`tool.${k}`), false);
+    sep();
+    for (const cat of ['services', 'parks', 'utilities'] as const) add(cat, t(`cat.${cat}`), true, () => this.openCat(cat));
     sep();
     add('bulldoze', t('tool.bulldoze'), true, () => input.setTool('bulldoze'), 'B');
 
@@ -168,11 +257,19 @@ export class Hud {
     }
     this.subZone.appendChild(dg);
 
+    // ---- service sub-bar (cards are rebuilt per category) ----
+    this.subSvc.addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-svc]');
+      if (b && !b.classList.contains('locked')) input.setPlace(Number(b.dataset.svc), this.input.state.cat);
+    });
+
     input.onChange = () => this.refresh();
-    input.onTooltip = (text, x, y) => {
-      if (!text) { this.tip.classList.add('hidden'); return; }
+    input.onTooltip = (info, x, y) => {
+      if (!info) { this.tip.classList.add('hidden'); return; }
+      const sb = this.client.stats.mode === 'sandbox';
       this.tip.classList.remove('hidden');
-      this.tip.textContent = t('road.tiles', { n: text });
+      this.tip.classList.toggle('bad', !sb && info.cost > this.client.stats.money);
+      this.tip.textContent = t('road.tiles', { n: info.n }) + (info.cost && !sb ? ` · ${money(info.cost)}` : '');
       this.tip.style.left = `${x}px`;
       this.tip.style.top = `${y}px`;
     };
@@ -192,15 +289,72 @@ export class Hud {
     this.speedBtns.forEach((b, i) => b.classList.toggle('on', i === v));
   }
 
+  openCat(cat: 'services' | 'parks' | 'utilities'): void {
+    this.input.state.cat = cat;
+    this.buildSvcCards();
+    this.input.setPlace(CATS[cat][0], cat);
+  }
+
+  private buildSvcCards(): void {
+    const cat = this.input.state.cat;
+    this.svcBtns.clear();
+    this.subSvc.innerHTML = '';
+    for (const k of CATS[cat]) {
+      const d = SVC_DEFS[k];
+      const b = document.createElement('button');
+      b.className = 'svccard';
+      b.dataset.svc = String(k);
+      b.innerHTML = `${ICONS[SVC_ICON[k]]}<span>${t(`svc.${k}`)}</span><small>${money(d.cost)} · ${d.radius ? '⌀' + d.radius * 2 : d.capacity ? '⚡' + d.capacity : ''}</small><em class="lock"></em>`;
+      this.subSvc.appendChild(b);
+      this.svcBtns.set(k, b);
+    }
+    this.syncLocks(this.client.stats);
+  }
+
+  private syncLocks(s: SimClient['stats']): void {
+    for (const [k, b] of this.svcBtns) {
+      const locked = s.mode !== 'sandbox' && s.peakPop < SVC_DEFS[k].unlock;
+      b.classList.toggle('locked', locked);
+      (b.querySelector('.lock') as HTMLElement).textContent = locked ? t('place.locked', { n: SVC_DEFS[k].unlock }) : '';
+    }
+  }
+
+  private renderIssues(s: SimClient['stats']): void {
+    const rows = s.issues.length
+      ? s.issues.map((i) => `<div class="issue ${i.code}">${t(`issue.${i.code}`, { n: i.n.toLocaleString(document.documentElement.lang || 'en') })}</div>`).join('')
+      : `<div class="issue none">${t('issue.none')}</div>`;
+    this.issuePop.innerHTML = `<b>${t('issues.title')}</b>${rows}`;
+  }
+
   private updateStats(s: SimClient['stats']): void {
     const lang = document.documentElement.lang || 'en';
+    const sb = s.mode === 'sandbox';
     const { date, time } = gameDate(s.tick, lang);
     this.dateEl.textContent = date;
     this.timeEl.textContent = time;
     this.popEl.textContent = s.pop.toLocaleString(lang);
-    this.jobsEl.textContent = s.jobs.toLocaleString(lang);
-    this.bldEl.textContent = String(s.buildings);
+    this.moneyEl.textContent = money(s.money, sb);
+    this.moneyEl.classList.toggle('neg', !sb && s.money < 0);
+    this.appEl.textContent = `${Math.round(s.approval * 100)}%`;
+    this.appEl.classList.toggle('neg', s.approval < 0.35);
+    const meter = (el: HTMLElement, m: { use: number; cap: number }) => {
+      el.textContent = `${m.use}/${m.cap}`;
+      el.classList.toggle('neg', m.use > m.cap);
+    };
+    meter(this.powEl, s.power);
+    meter(this.watEl, s.water);
     s.demand.forEach((d, i) => { this.demandEls[i].style.height = `${Math.round(d * 100)}%`; });
+    const lv = levelOf(s.peakPop);
+    this.levelEl.textContent = t(`level.${LEVELS[lv.idx].key}`);
+    this.levelBar.style.width = `${Math.round(lv.progress * 100)}%`;
+    this.levelNext.textContent = lv.next ? t('level.next', { n: lv.next.toLocaleString(lang) }) : '';
+    const n = s.issues.length;
+    this.issueBadge.textContent = String(n);
+    this.issueBadge.classList.toggle('hidden', n === 0);
+    this.syncLocks(s);
+    this.budget.update(s);
+    this.info.refresh();
+    if (!this.issuePop.classList.contains('hidden')) this.renderIssues(s);
   }
 
   setFps(n: number): void {
@@ -210,11 +364,17 @@ export class Hud {
   private refresh(): void {
     const st = this.input.state;
     const kind: ToolKind = st.kind;
-    for (const [id, b] of this.buttons) b.classList.toggle('on', id === kind);
+    for (const [id, b] of this.buttons) b.classList.toggle('on', kind === 'place' ? id === st.cat : id === kind);
     this.subRoad.classList.toggle('hidden', kind !== 'road');
     this.subZone.classList.toggle('hidden', kind !== 'zone');
+    this.subSvc.classList.toggle('hidden', kind !== 'place');
+    if (kind === 'place' && this.subSvc.dataset.cat !== st.cat) {
+      this.subSvc.dataset.cat = st.cat;
+      this.buildSvcCards();
+    }
     for (const [type, b] of this.roadBtns) b.classList.toggle('on', type === st.road);
     for (const [z, b] of this.zoneBtns) b.classList.toggle('on', z === st.zone);
     for (const [d, b] of this.densBtns) b.classList.toggle('on', d === st.density);
+    for (const [k, b] of this.svcBtns) b.classList.toggle('on', kind === 'place' && k === st.svc);
   }
 }

@@ -44,6 +44,10 @@ export interface Building {
   born: number;
   buildTicks: number;
   capacity: number;
+  /** Service kind (see core/services.ts Svc); 0 = ordinary zoned building. */
+  svc: number;
+  /** bit0 = no power, bit1 = no water */
+  flags: number;
 }
 
 export interface RoadSpec {
@@ -80,6 +84,7 @@ export class World {
   forestVersion = 0;
   zoneVersion = 0;
   buildingVersion = 0;
+  flagsVersion = 0;
 
   constructor(size = 128, seed = 7) {
     this.size = size;

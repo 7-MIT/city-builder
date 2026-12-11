@@ -23,14 +23,18 @@ function sendStats(): void {
 self.onmessage = (e: MessageEvent<ToWorker>) => {
   const m = e.data;
   if (m.t === 'init') {
-    sim = new Sim(m.size, m.seed);
+    sim = new Sim(m.size, m.seed, m.mode);
     last = performance.now();
     post({ t: 'ready' });
     sendStats();
   } else if (m.t === 'action' && sim) {
     flush(); // keep ordering: anything already pending goes out first
-    sim.apply(m.a);
+    const r = sim.apply(m.a);
+    if (r) post({ t: 'reject', r });
     flush();
+    sendStats();
+  } else if (m.t === 'inspect' && sim) {
+    post({ t: 'info', info: sim.inspect(m.id) });
   } else if (m.t === 'speed') {
     speed = m.v;
     sendStats();

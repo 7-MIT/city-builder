@@ -1,16 +1,20 @@
 import * as THREE from 'three';
-import { RoadType, Zone } from '../core/world';
+import { ROAD_SPECS, RoadType, Zone } from '../core/world';
+import { SVC_DEFS, ZONE_PAINT_COST, canPlace } from '../core/services';
 import type { SimClient } from '../game/client';
 import { CameraRig } from '../render/cameraRig';
 import { Ghost } from '../render/ghost';
 
-export type ToolKind = 'select' | 'road' | 'zone' | 'bulldoze';
+export type ToolKind = 'select' | 'road' | 'zone' | 'place' | 'bulldoze';
 
 export interface ToolState {
   kind: ToolKind;
   road: Exclude<RoadType, RoadType.None>;
   zone: Exclude<Zone, Zone.None>;
   density: 1 | 2 | 3;
+  svc: number;
+  rot: boolean;
+  cat: 'services' | 'parks' | 'utilities';
 }
 
 type Tile = { x: number; y: number };
@@ -42,9 +46,14 @@ export function dragPath(a: Tile, b: Tile, flip: boolean): Tile[] {
 }
 
 export class Input {
-  readonly state: ToolState = { kind: 'road', road: RoadType.Street, zone: Zone.Housing, density: 1 };
+  readonly state: ToolState = { kind: 'road', road: RoadType.Street, zone: Zone.Housing, density: 1, svc: 1, rot: false, cat: 'services' };
   onChange: (() => void) | null = null;
-  onTooltip: ((text: string | null, x: number, y: number) => void) | null = null;
+  onTooltip: ((info: { n: number; cost: number } | null, x: number, y: number) => void) | null = null;
+  onPick: ((x: number, y: number) => void) | null = null;
+  /** Radius preview for the service being placed (read each frame by the renderer). */
+  preview: { cx: number; cy: number; r: number; svc: number } | null = null;
+  private downX = 0;
+  private downY = 0;
   onTile: ((x: number, y: number) => void) | null = null;
 
   private readonly ray = new THREE.Raycaster();
@@ -102,6 +111,14 @@ export class Input {
     this.onChange?.();
   }
 
+  setPlace(svc: number, cat?: ToolState['cat']): void {
+    this.state.svc = svc;
+    if (cat) this.state.cat = cat;
+    this.state.kind = 'place';
+    this.cancel();
+    this.onChange?.();
+  }
+
   setZone(z: ToolState['zone']): void {
     this.state.zone = z;
     this.state.kind = 'zone';
@@ -123,6 +140,7 @@ export class Input {
       case 'Space': this.spaceDown = true; e.preventDefault(); break;
       case 'KeyT': this.setTool('road'); break;
       case 'KeyZ': this.setTool('zone'); break;
+      case 'KeyR': if (this.state.kind === 'place') { this.state.rot = !this.state.rot; this.updateHoverGhost(); } break;
       case 'KeyB': this.setTool('bulldoze'); break;
       case 'KeyP': this.onSpeedKey?.('pause'); break;
       case 'Equal': case 'NumpadAdd': this.onSpeedKey?.('faster'); break;
@@ -142,6 +160,7 @@ export class Input {
     this.mode = 'none';
     this.start = null;
     this.ghost.clear();
+    this.preview = null;
     this.onTooltip?.(null, 0, 0);
     this.updateHoverGhost();
   }
@@ -161,6 +180,8 @@ export class Input {
     this.canvas.setPointerCapture(e.pointerId);
     this.lastX = e.clientX;
     this.lastY = e.clientY;
+    this.downX = e.clientX;
+    this.downY = e.clientY;
     if (e.pointerType === 'touch') {
       this.touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (this.touches.size === 2) {
@@ -179,6 +200,7 @@ export class Input {
     }
     const t = this.pick(e.clientX, e.clientY);
     if (!t) return;
+    if (this.state.kind === 'place') { this.placeAt(t); return; }
     this.start = t;
     this.mode = 'draw';
     this.refreshGhost();
@@ -230,6 +252,10 @@ export class Input {
       this.updateHoverGhost();
       return;
     }
+    if (this.mode === 'pan' && this.state.kind === 'select' && e.button === 0 && this.touches.size === 0 && Math.hypot(e.clientX - this.downX, e.clientY - this.downY) < 5) {
+      const t = this.pick(e.clientX, e.clientY);
+      if (t) this.onPick?.(t.x, t.y);
+    }
     if (this.mode !== 'draw') this.mode = 'none';
   }
 
@@ -279,12 +305,43 @@ export class Input {
     const tiles = this.tiles(this.start, end);
     const shown = this.state.kind === 'bulldoze' ? tiles.filter((t) => this.removable(t.x, t.y)) : tiles;
     this.ghost.set(shown.map((t) => ({ x: t.x, y: t.y, ok: this.tileOk(t.x, t.y) })));
-    if (cx !== undefined && cy !== undefined) this.onTooltip?.(String(shown.length), cx, cy);
+    if (cx !== undefined && cy !== undefined) this.onTooltip?.({ n: shown.length, cost: this.cost(shown) }, cx, cy);
+  }
+
+  private cost(tiles: Tile[]): number {
+    const st = this.state;
+    if (st.kind === 'road') return tiles.filter((t) => this.world.canBuildRoad(t.x, t.y) && this.world.roadAt(t.x, t.y) !== st.road).length * ROAD_SPECS[st.road].cost;
+    if (st.kind === 'zone') return tiles.filter((t) => this.world.canZone(t.x, t.y)).length * ZONE_PAINT_COST[st.zone];
+    return 0;
+  }
+
+  /** Footprint for the selected service, centred on the hovered tile. */
+  private footprint(t: Tile): { x: number; y: number; w: number; h: number } {
+    const d = SVC_DEFS[this.state.svc];
+    const w = this.state.rot ? d.h : d.w;
+    const h = this.state.rot ? d.w : d.h;
+    return { x: t.x - Math.floor((w - 1) / 2), y: t.y - Math.floor((h - 1) / 2), w, h };
+  }
+
+  private placeAt(t: Tile): void {
+    const f = this.footprint(t);
+    this.client.send({ t: 'place', svc: this.state.svc, x: f.x, y: f.y, w: f.w, h: f.h });
   }
 
   private updateHoverGhost(): void {
     if (this.mode === 'draw') return;
-    if (!this.hover || this.state.kind === 'select') { this.ghost.clear(); return; }
+    this.preview = null;
+    if (!this.hover || this.state.kind === 'select') { this.ghost.clear(); this.onTooltip?.(null, 0, 0); return; }
+    if (this.state.kind === 'place') {
+      const f = this.footprint(this.hover);
+      const ok = canPlace(this.world, f.x, f.y, f.w, f.h).ok;
+      const tiles: { x: number; y: number; ok: boolean }[] = [];
+      for (let y = f.y; y < f.y + f.h; y++) for (let x = f.x; x < f.x + f.w; x++) tiles.push({ x, y, ok });
+      this.ghost.set(tiles);
+      const d = SVC_DEFS[this.state.svc];
+      if (d.radius) this.preview = { cx: f.x + f.w / 2, cy: f.y + f.h / 2, r: d.radius, svc: this.state.svc };
+      return;
+    }
     const t = this.hover;
     this.ghost.set([{ x: t.x, y: t.y, ok: this.state.kind === 'bulldoze' ? (this.removable(t.x, t.y) ? false : null) : this.tileOk(t.x, t.y) }]);
   }
