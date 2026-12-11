@@ -1,5 +1,8 @@
 import * as THREE from 'three';
-import { World, RoadType } from './core/world';
+import { RoadType, Zone } from './core/world';
+import { SimClient } from './game/client';
+import { Buildings } from './render/buildings';
+import { ZoneOverlay } from './render/zones';
 import { createStage } from './render/scene';
 import { buildTerrain, buildWater } from './render/terrain';
 import { Trees } from './render/trees';
@@ -14,7 +17,8 @@ setLang(detectLang());
 
 const params = new URLSearchParams(location.search);
 const size = Math.min(512, Math.max(32, Number(params.get('size')) || 128));
-const world = new World(size, Number(params.get('seed')) || 7);
+const client = new SimClient(size, Number(params.get('seed')) || 7);
+const world = client.world; // read-only mirror; the simulation worker is authoritative
 
 const canvas = document.getElementById('view') as HTMLCanvasElement;
 const stage = createStage(canvas);
@@ -23,12 +27,14 @@ rig.bindKeys();
 
 stage.scene.add(buildTerrain(world), buildWater(world));
 const trees = new Trees(world);
+const buildings = new Buildings(world);
+const zoneOverlay = new ZoneOverlay(world);
 const roads = new Roads(world);
 const ghost = new Ghost();
-stage.scene.add(trees.mesh, roads.group, ghost.mesh);
+stage.scene.add(trees.mesh, zoneOverlay.mesh, roads.group, buildings.group, ghost.mesh);
 
-const input = new Input(canvas, world, stage.camera, rig, ghost);
-const hud = new Hud(document.getElementById('ui')!, input);
+const input = new Input(canvas, client, stage.camera, rig, ghost);
+const hud = new Hud(document.getElementById('ui')!, input, client);
 
 // Shadow frustum follows the camera target.
 const sunOffset = new THREE.Vector3(-0.55, 1, -0.35).normalize();
@@ -56,10 +62,14 @@ function frame(now: number): void {
   updateSun();
   trees.sync();
   roads.sync();
+  zoneOverlay.setStrength(input.state.kind === 'zone');
+  zoneOverlay.sync();
+  buildings.sync();
+  buildings.update(client.tickF());
   stage.renderer.render(stage.scene, stage.camera);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
 
 // Debug / test hook (also used by the automated screenshot script).
-(window as unknown as { __cb: unknown }).__cb = { world, rig, input, RoadType };
+(window as unknown as { __cb: unknown }).__cb = { world, client, rig, input, RoadType, Zone, buildings };

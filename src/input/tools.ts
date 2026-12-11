@@ -1,13 +1,16 @@
 import * as THREE from 'three';
-import { RoadType, World } from '../core/world';
+import { RoadType, Zone } from '../core/world';
+import type { SimClient } from '../game/client';
 import { CameraRig } from '../render/cameraRig';
 import { Ghost } from '../render/ghost';
 
-export type ToolKind = 'select' | 'road' | 'bulldoze';
+export type ToolKind = 'select' | 'road' | 'zone' | 'bulldoze';
 
 export interface ToolState {
   kind: ToolKind;
   road: Exclude<RoadType, RoadType.None>;
+  zone: Exclude<Zone, Zone.None>;
+  density: 1 | 2 | 3;
 }
 
 type Tile = { x: number; y: number };
@@ -39,7 +42,7 @@ export function dragPath(a: Tile, b: Tile, flip: boolean): Tile[] {
 }
 
 export class Input {
-  readonly state: ToolState = { kind: 'road', road: RoadType.Street };
+  readonly state: ToolState = { kind: 'road', road: RoadType.Street, zone: Zone.Housing, density: 1 };
   onChange: (() => void) | null = null;
   onTooltip: ((text: string | null, x: number, y: number) => void) | null = null;
   onTile: ((x: number, y: number) => void) | null = null;
@@ -56,12 +59,13 @@ export class Input {
   private lastY = 0;
   private spaceDown = false;
   private flip = false;
+  private get world() { return this.client.world; }
   private readonly touches = new Map<number, { x: number; y: number }>();
   private pinch: { dist: number; ang: number } | null = null;
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
-    private readonly world: World,
+    private readonly client: SimClient,
     private readonly cam: THREE.PerspectiveCamera,
     private readonly rig: CameraRig,
     private readonly ghost: Ghost,
@@ -98,17 +102,38 @@ export class Input {
     this.onChange?.();
   }
 
+  setZone(z: ToolState['zone']): void {
+    this.state.zone = z;
+    this.state.kind = 'zone';
+    this.cancel();
+    this.onChange?.();
+  }
+
+  setDensity(d: 1 | 2 | 3): void {
+    this.state.density = d;
+    this.state.kind = 'zone';
+    this.onChange?.();
+  }
+
+  onSpeedKey: ((key: 'pause' | 'faster' | 'slower') => void) | null = null;
+
   private key(e: KeyboardEvent): void {
     if ((e.target as HTMLElement | null)?.tagName === 'INPUT') return;
     switch (e.code) {
       case 'Space': this.spaceDown = true; e.preventDefault(); break;
       case 'KeyT': this.setTool('road'); break;
+      case 'KeyZ': this.setTool('zone'); break;
       case 'KeyB': this.setTool('bulldoze'); break;
+      case 'KeyP': this.onSpeedKey?.('pause'); break;
+      case 'Equal': case 'NumpadAdd': this.onSpeedKey?.('faster'); break;
+      case 'Minus': case 'NumpadSubtract': this.onSpeedKey?.('slower'); break;
+      case 'Tab': if (this.state.kind === 'zone') { e.preventDefault(); this.setDensity((this.state.density % 3 + 1) as 1 | 2 | 3); } break;
       case 'KeyV': this.setTool('select'); break;
-      case 'Escape': if (this.mode === 'draw') this.cancel(); else this.setTool('select'); break;
-      case 'Digit1': if (this.state.kind === 'road') this.setRoad(RoadType.Street); break;
-      case 'Digit2': if (this.state.kind === 'road') this.setRoad(RoadType.Avenue); break;
-      case 'Digit3': if (this.state.kind === 'road') this.setRoad(RoadType.Highway); break;
+      case 'Escape': if (this.mode === 'draw') this.cancel(); else if (this.state.kind !== 'select') this.setTool('select'); else this.onSpeedKey?.('pause'); break;
+      case 'Digit1': if (this.state.kind === 'road') this.setRoad(RoadType.Street); else if (this.state.kind === 'zone') this.setZone(Zone.Housing); break;
+      case 'Digit2': if (this.state.kind === 'road') this.setRoad(RoadType.Avenue); else if (this.state.kind === 'zone') this.setZone(Zone.Shops); break;
+      case 'Digit3': if (this.state.kind === 'road') this.setRoad(RoadType.Highway); else if (this.state.kind === 'zone') this.setZone(Zone.Industry); break;
+      case 'Digit4': if (this.state.kind === 'zone') this.setZone(Zone.Offices); break;
       case 'AltLeft': case 'AltRight': this.flip = true; this.refreshGhost(); e.preventDefault(); break;
     }
   }
@@ -209,7 +234,7 @@ export class Input {
   }
 
   private tiles(a: Tile, b: Tile): Tile[] {
-    if (this.state.kind === 'bulldoze') {
+    if (this.state.kind === 'bulldoze' || this.state.kind === 'zone') {
       const out: Tile[] = [];
       for (let y = Math.min(a.y, b.y); y <= Math.max(a.y, b.y); y++)
         for (let x = Math.min(a.x, b.x); x <= Math.max(a.x, b.x); x++) out.push({ x, y });
@@ -219,33 +244,48 @@ export class Input {
   }
 
   private commit(tiles: Tile[]): void {
-    if (this.state.kind === 'road') {
-      for (const t of tiles) this.world.setRoad(t.x, t.y, this.state.road);
-    } else if (this.state.kind === 'bulldoze') {
-      for (const t of tiles) this.world.setRoad(t.x, t.y, RoadType.None);
+    const st = this.state;
+    if (st.kind === 'road') {
+      const flat: number[] = [];
+      for (const t of tiles) if (this.world.canBuildRoad(t.x, t.y) && this.world.roadAt(t.x, t.y) !== st.road) flat.push(t.x, t.y, st.road);
+      if (flat.length) this.client.send({ t: 'roads', tiles: flat });
+    } else if (st.kind === 'zone') {
+      const flat: number[] = [];
+      for (const t of tiles) if (this.world.canZone(t.x, t.y)) flat.push(t.x, t.y);
+      if (flat.length) this.client.send({ t: 'zone', tiles: flat, zone: st.zone, density: st.density });
+    } else if (st.kind === 'bulldoze') {
+      const flat: number[] = [];
+      for (const t of tiles) if (this.removable(t.x, t.y)) flat.push(t.x, t.y);
+      if (flat.length) this.client.send({ t: 'bulldoze', tiles: flat });
     }
+  }
+
+  private removable(x: number, y: number): boolean {
+    const w = this.world;
+    const i = w.idx(x, y);
+    return w.bAt[i] !== 0 || w.roads[i] !== RoadType.None || w.zones[i] !== 0;
+  }
+
+  private tileOk(x: number, y: number): boolean | null {
+    const k = this.state.kind;
+    if (k === 'bulldoze') return this.removable(x, y) ? false : null;
+    if (k === 'zone') return this.world.canZone(x, y);
+    return this.world.canBuildRoad(x, y);
   }
 
   private refreshGhost(cx?: number, cy?: number): void {
     if (this.mode !== 'draw' || !this.start) return;
     const end = this.hover ?? this.start;
     const tiles = this.tiles(this.start, end);
-    const bull = this.state.kind === 'bulldoze';
-    this.ghost.set(
-      tiles.map((t) => ({
-        x: t.x,
-        y: t.y,
-        ok: bull ? this.world.roadAt(t.x, t.y) !== RoadType.None : this.world.canBuildRoad(t.x, t.y),
-      })),
-    );
-    if (cx !== undefined && cy !== undefined) this.onTooltip?.(String(tiles.length), cx, cy);
+    const shown = this.state.kind === 'bulldoze' ? tiles.filter((t) => this.removable(t.x, t.y)) : tiles;
+    this.ghost.set(shown.map((t) => ({ x: t.x, y: t.y, ok: this.tileOk(t.x, t.y) })));
+    if (cx !== undefined && cy !== undefined) this.onTooltip?.(String(shown.length), cx, cy);
   }
 
   private updateHoverGhost(): void {
     if (this.mode === 'draw') return;
     if (!this.hover || this.state.kind === 'select') { this.ghost.clear(); return; }
     const t = this.hover;
-    const ok = this.state.kind === 'bulldoze' ? this.world.roadAt(t.x, t.y) !== RoadType.None : this.world.canBuildRoad(t.x, t.y);
-    this.ghost.set([{ x: t.x, y: t.y, ok }]);
+    this.ghost.set([{ x: t.x, y: t.y, ok: this.state.kind === 'bulldoze' ? (this.removable(t.x, t.y) ? false : null) : this.tileOk(t.x, t.y) }]);
   }
 }
