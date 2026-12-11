@@ -1,0 +1,60 @@
+:root {
+  --cream: #f3ede0;
+  --cream-2: #fbf7ee;
+  --ink: #3a2f2a;
+  --ink-soft: #7a6a5f;
+  --terra: #c8643c;
+  --terra-d: #a84e2b;
+  --line: #d8cdb8;
+  --font: ui-rounded, "Nunito", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: var(--cream); font-family: var(--font); color: var(--ink); }
+#app { position: fixed; inset: 0; }
+#view { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+#ui { position: absolute; inset: 0; pointer-events: none; }
+#ui > * { pointer-events: auto; }
+
+.card {
+  background: var(--cream-2);
+  border: 2px solid var(--ink);
+  border-radius: 16px;
+  box-shadow: 0 3px 0 rgba(58, 47, 42, 0.25);
+}
+.topleft { position: absolute; left: 12px; top: 12px; padding: 8px 14px; display: flex; flex-direction: column; gap: 2px; }
+.topleft b { font-size: 18px; letter-spacing: 0.2px; }
+.topleft b span { color: var(--terra); }
+.topleft small { color: var(--ink-soft); font-size: 12px; }
+.chip { position: absolute; right: 12px; top: 12px; padding: 6px 12px; font-size: 12px; color: var(--ink-soft); display: flex; gap: 10px; font-variant-numeric: tabular-nums; }
+
+.dock { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); padding: 6px; display: flex; gap: 2px; max-width: calc(100vw - 16px); overflow-x: auto; scrollbar-width: none; }
+.dock::-webkit-scrollbar { display: none; }
+.tool {
+  all: unset; box-sizing: border-box; cursor: pointer; min-width: 64px; padding: 6px 8px 5px; border-radius: 12px; display: flex; flex-direction: column; align-items: center; gap: 3px;
+  font-size: 12px; font-weight: 700; color: var(--ink); border-bottom: 3px solid transparent; user-select: none;
+}
+.tool svg { width: 26px; height: 26px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.tool:hover { background: rgba(200, 100, 60, 0.1); }
+.tool.on { background: rgba(200, 100, 60, 0.18); border-bottom-color: var(--terra); color: var(--terra-d); }
+.tool.off { opacity: 0.38; cursor: not-allowed; }
+.tool.off:hover { background: none; }
+.tool:focus-visible { outline: 2px solid var(--terra); }
+.sep { width: 1px; background: var(--line); margin: 6px 4px; }
+
+.subbar { position: absolute; left: 50%; bottom: 88px; transform: translateX(-50%); padding: 6px; display: flex; gap: 6px; }
+.subbar.hidden { display: none; }
+.roadcard { all: unset; cursor: pointer; padding: 8px 12px; border-radius: 12px; display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 92px; font-size: 12px; font-weight: 700; border: 2px solid transparent; }
+.roadcard:hover { background: rgba(200, 100, 60, 0.1); }
+.roadcard.on { border-color: var(--terra); background: rgba(200, 100, 60, 0.12); }
+.roadcard i { display: block; height: 18px; border-radius: 3px; background: #55585d; position: relative; }
+.roadcard i::after { content: ""; position: absolute; left: 6%; right: 6%; top: 50%; height: 2px; transform: translateY(-50%); background: repeating-linear-gradient(90deg, #f2efe6 0 6px, transparent 6px 10px); }
+.roadcard.avenue i::after { background: #e8b83c; height: 5px; border-top: 1px solid #e8b83c; border-bottom: 1px solid #e8b83c; background-clip: content-box; }
+.roadcard kbd { font: inherit; font-size: 10px; opacity: 0.6; }
+
+.tip { position: fixed; z-index: 5; pointer-events: none; padding: 3px 9px; font-size: 12px; font-weight: 700; background: var(--ink); color: var(--cream); border-radius: 8px; transform: translate(14px, 14px); }
+.tip.hidden { display: none; }
+
+@media (max-width: 640px) {
+  .topleft small { display: none; }
+  .tool { min-width: 56px; }
+}

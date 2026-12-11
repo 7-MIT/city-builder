@@ -1,0 +1,21 @@
+{
+  "app.name": "citybuild.7mit",
+  "hud.hint": "Right-drag or Q/E: rotate · Wheel: zoom · WASD: move",
+  "tool.select": "Pan",
+  "tool.roads": "Roads",
+  "tool.bulldoze": "Bulldoze",
+  "tool.zones": "Zones",
+  "tool.housing": "Housing",
+  "tool.shops": "Shops",
+  "tool.offices": "Offices",
+  "tool.industry": "Industry",
+  "tool.services": "Services",
+  "tool.parks": "Parks",
+  "tool.utilities": "Utilities",
+  "tool.soon": "Coming soon",
+  "road.street": "Street",
+  "road.avenue": "Avenue",
+  "road.highway": "Highway",
+  "road.tiles": "{n} tiles",
+  "hud.fps": "{n} fps"
+}

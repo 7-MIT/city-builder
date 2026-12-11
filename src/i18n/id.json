@@ -1,0 +1,21 @@
+{
+  "app.name": "citybuild.7mit",
+  "hud.hint": "Klik kanan + geser atau Q/E: putar · Scroll: zoom · WASD: geser",
+  "tool.select": "Geser",
+  "tool.roads": "Jalan",
+  "tool.bulldoze": "Buldoser",
+  "tool.zones": "Zona",
+  "tool.housing": "Hunian",
+  "tool.shops": "Toko",
+  "tool.offices": "Kantor",
+  "tool.industry": "Industri",
+  "tool.services": "Layanan",
+  "tool.parks": "Taman",
+  "tool.utilities": "Utilitas",
+  "tool.soon": "Segera hadir",
+  "road.street": "Jalan kecil",
+  "road.avenue": "Jalan utama",
+  "road.highway": "Jalan tol",
+  "road.tiles": "{n} petak",
+  "hud.fps": "{n} fps"
+}
